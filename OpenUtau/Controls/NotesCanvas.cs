@@ -629,11 +629,12 @@ namespace OpenUtau.App.Controls {
                 }
 
                 void RenderNoteBodies() {
+                    var lookup = new PhonemeLookup(Part.phonemes);
                     foreach (var note in Part.notes) {
                         if (note.LeftBound >= rightTick || note.RightBound <= leftTick) {
                             continue;
                         }
-                        RenderNoteBody(note, Part, viewModel, context, noteCornerRadius);
+                        RenderNoteBody(note, lookup.HasError(note, Part.PhonemesUpToDate), viewModel, context, noteCornerRadius);
                     }
                 }
 
@@ -735,41 +736,26 @@ namespace OpenUtau.App.Controls {
                     continue;
                 }
                 using var moved = context.PushTransform(Matrix.CreateTranslation(offset * TickWidth, 0));
+                var lookup = new PhonemeLookup(other.phonemes);
                 foreach (var note in other.notes) {
                     if (note.LeftBound + offset >= rightTick || note.RightBound + offset <= leftTick) {
                         continue;
                     }
-                    RenderNoteBody(note, other, viewModel, context, cornerRadius);
+                    RenderNoteBody(note, lookup.HasError(note, other.PhonemesUpToDate), viewModel, context, cornerRadius);
                 }
             }
         }
 
-        private void RenderNoteBody(UNote note, UVoicePart part, NotesViewModel viewModel, DrawingContext context, double cornerRadius) {
-            List<string> triggerItems = new List<string> { "br", "-", "AP", "SP", "ap", "sp", "pau", "sil", "R", "cl", "vf", "hh", "exh", "'", "・", "息", ".sil", ".br", ".cl", ".hh" };
+        private void RenderNoteBody(UNote note, bool hasError, NotesViewModel viewModel, DrawingContext context, double cornerRadius) {
             Point leftTop = viewModel.TickToneToPoint(note.position, note.AdjustedTone);
             leftTop = leftTop.WithX(leftTop.X + 1).WithY(Math.Round(leftTop.Y));
             Size size = viewModel.TickToneToSize(note.duration, 1);
             size = size.WithWidth(size.Width - 1).WithHeight(Math.Floor(size.Height));
             leftTop += GetPlaybackBounceOffset(note);
             Point rightBottom = new Point(leftTop.X + size.Width, leftTop.Y + size.Height);
-            bool hasError = note.Error;
-            if (!hasError && part.phonemes != null) {
-                int phonemeCount = 0;
-                foreach (var p in part.phonemes) {
-                    if (p.Parent == note) {
-                        phonemeCount++;
-                        if (p.Error) {
-                            hasError = true;
-                            break;
-                        }
-                    }
-                }
-                if (!hasError && part.PhonemesUpToDate && phonemeCount == 0 && !note.lyric.StartsWith("+") && !note.lyric.StartsWith("-")) {
-                    hasError = true;
-                }
-            }
             bool showBorder = Preferences.Default.ShowNoteBorder;
-            if (triggerItems.Contains(note.lyric)) {
+            if (note.lyric is "br" or "-" or "AP" or "SP" or "ap" or "sp" or "pau" or "sil" or "R" or "cl"
+                or "vf" or "hh" or "exh" or "'" or "・" or "息" or ".sil" or ".br" or ".cl" or ".hh") {
                 var brush1 = selectedNotes.Contains(note)
                     ? ThemeManager.NoteBrushPressed
                     : ThemeManager.NoteEmptyBrush;

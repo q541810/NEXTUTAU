@@ -189,21 +189,11 @@ namespace OpenUtau.App.Controls {
             // Right-edge sticks only at render-phrase ends (not every phoneme bar).
             var phraseEndPhonemes = new HashSet<UPhoneme>();
             if (usePhonemeBars && part.renderPhrases != null) {
+                var lookup = new PhonemeLookup(part.phonemes);
                 foreach (var phrase in part.renderPhrases) {
                     int phraseStart = phrase.position - part.position;
                     int phraseEnd = phraseStart + phrase.duration;
-                    UPhoneme? last = null;
-                    foreach (var ph in part.phonemes) {
-                        if (ph.Parent.OverlapError) {
-                            continue;
-                        }
-                        // Phoneme belongs to the phrase if its note overlaps the phrase span.
-                        int noteStart = ph.Parent.position;
-                        int noteEnd = ph.Parent.End;
-                        if (noteEnd > phraseStart && noteStart < phraseEnd) {
-                            last = ph;
-                        }
-                    }
+                    var last = lookup.LastInPhrase(phraseStart, phraseEnd);
                     if (last != null) {
                         phraseEndPhonemes.Add(last);
                     }
