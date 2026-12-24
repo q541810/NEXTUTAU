@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Numerics;
+using System.Runtime.InteropServices;
 using K4os.Hash.xxHash;
 using OpenUtau.Classic;
 using OpenUtau.Core.Ustx;
@@ -169,7 +170,7 @@ namespace OpenUtau.Core.Render {
                         writer.Write(point.X);
                         writer.Write(point.Y);
                     }
-                    return XXH64.DigestOf(stream.ToArray());
+                    return XXH64.DigestOf(stream.GetBuffer(), 0, (int)stream.Length);
                 }
             }
         }
@@ -452,8 +453,9 @@ namespace OpenUtau.Core.Render {
             pitchesBeforeDeviation = pitches.ToArray();
             var pitchCurve = source.Curves.FirstOrDefault(c => c.Abbr == Format.Ustx.PITD);
             if (pitchCurve != null && !pitchCurve.IsEmpty) {
+                int cursor = -1;
                 for (int i = 0; i < pitches.Length; ++i) {
-                    pitches[i] += pitchCurve.Sample(pitchStart + i * pitchInterval);
+                    pitches[i] += pitchCurve.SampleForward(pitchStart + i * pitchInterval, ref cursor);
                 }
             }
 
@@ -485,6 +487,10 @@ namespace OpenUtau.Core.Render {
 
             for (int d = 0; d < source.CurveDescriptors.Length; ++d) {
                 var descriptor = source.CurveDescriptors[d];
+                // Pitch deviation was already applied before the expression graph.
+                if (descriptor.abbr == Format.Ustx.PITD) {
+                    continue;
+                }
                 var curve = source.Curves.FirstOrDefault(c => c.Abbr == descriptor.abbr)
                     ?? Pipeline.CurveSource.Empty(
                         descriptor.abbr, source.CurveDescriptorDefaults[d], (float)descriptor.min);
@@ -493,7 +499,7 @@ namespace OpenUtau.Core.Render {
                     convert = ((x, c) => x == c.Min ? 0 : (float)MusicMath.DecibelToLinear(x * 0.1));
                 }
                 float[] curveSampled;
-                if (graphCurves != null && curve.Abbr != Format.Ustx.PITD
+                if (graphCurves != null
                         && graphCurves.TryGetValue(curve.Abbr, out var driven)) {
                     // Kept within the range the curve could be drawn in.
                     curveSampled = new float[driven.Length];
@@ -508,7 +514,6 @@ namespace OpenUtau.Core.Render {
                     curveSampled = SampleCurve(curve, pitchStart, pitches.Length, convert);
                 }
                 switch (curve.Abbr) {
-                    case Format.Ustx.PITD: break;
                     case Format.Ustx.DYN : dynamics = curveSampled; break;
                     case Format.Ustx.SHFC: toneShift = curveSampled; break;
                     case DiffSinger.DiffSingerUtils.VPIT: vocoderPitch = curveSampled; break;
@@ -571,10 +576,26 @@ namespace OpenUtau.Core.Render {
         private static float[] SampleCurve(Pipeline.CurveSource curve, int start, int length, Func<float, Pipeline.CurveSource, float> convert) {
             const int interval = 5;
             var result = new float[length];
+            if (curve.Xs.Length == 0) {
+                Array.Fill(result, convert(curve.DefaultY, curve));
+                return result;
+            }
+            int cursor = -1;
             for (int i = 0; i < length; ++i) {
-                result[i] = convert(curve.Sample(start + i * interval), curve);
+                result[i] = convert(curve.SampleForward(start + i * interval, ref cursor), curve);
             }
             return result;
+        }
+
+        static void WriteSamples(BinaryWriter writer, float[] samples) {
+            // Preserve BinaryWriter's little-endian float representation in the cache key.
+            if (BitConverter.IsLittleEndian) {
+                writer.Write(MemoryMarshal.AsBytes(samples.AsSpan()));
+            } else {
+                foreach (float sample in samples) {
+                    writer.Write(sample);
+                }
+            }
         }
 
         private ulong Hash(bool postEffect) {
@@ -592,19 +613,15 @@ namespace OpenUtau.Core.Render {
                             if (array == null) {
                                 writer.Write("null");
                             } else {
-                                foreach (var v in array) {
-                                    writer.Write(v);
-                                }
+                                WriteSamples(writer, array);
                             }
                         }
                         foreach(var curve in curves) {
                             writer.Write(curve.Item1);
-                            foreach(var v in curve.Item2) {
-                                writer.Write(v);
-                            }
+                            WriteSamples(writer, curve.Item2);
                         }
                     }
-                    return XXH64.DigestOf(stream.ToArray());
+                    return XXH64.DigestOf(stream.GetBuffer(), 0, (int)stream.Length);
                 }
             }
         }

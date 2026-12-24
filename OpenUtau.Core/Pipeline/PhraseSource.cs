@@ -176,7 +176,30 @@ namespace OpenUtau.Core.Pipeline {
             if (idx >= 0) {
                 return Ys[idx];
             }
-            idx = ~idx;
+            return SampleBetween(x, ~idx);
+        }
+
+        // Increasing ticks on a phrase grid. Seek to the phrase start once, then walk
+        // the authored points in order. The caller owns the cursor, initially -1.
+        internal int SampleForward(int x, ref int index) {
+            if (index < 0) {
+                index = Array.BinarySearch(Xs, x);
+                if (index >= 0) {
+                    return Ys[index];
+                }
+                index = ~index;
+            }
+            while (index < Xs.Length && Xs[index] < x) {
+                index++;
+            }
+            if (index < Xs.Length && Xs[index] == x) {
+                // Preserve BinarySearch's choice for duplicate ticks in imported curves.
+                return index + 1 < Xs.Length && Xs[index + 1] == x ? Sample(x) : Ys[index];
+            }
+            return SampleBetween(x, index);
+        }
+
+        int SampleBetween(int x, int idx) {
             if (idx > 0 && idx < Xs.Length) {
                 if (HasBreakBetween(Xs[idx - 1], Xs[idx])) {
                     return DefaultY;

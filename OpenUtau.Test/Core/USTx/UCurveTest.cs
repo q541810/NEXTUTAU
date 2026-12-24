@@ -1,5 +1,6 @@
 using System;
 using System.Linq;
+using OpenUtau.Core.Pipeline;
 using OpenUtau.Core.Ustx;
 using Xunit;
 
@@ -15,6 +16,23 @@ namespace OpenUtau.Test.Core.USTx {
             for (int tick = from; tick <= to; tick++) {
                 Assert.True(expected.Sample(tick) == actual.Sample(tick),
                     $"tick {tick}: expected {expected.Sample(tick)}, actual {actual.Sample(tick)}");
+            }
+        }
+
+        [Fact]
+        public void ForwardSamplingMatchesRandomAccessAcrossBreaksAndDuplicateTicks() {
+            var curve = MakeCurve(
+                new[] { -10, 0, 5, 10, 10, 10, 25, 50, 65 },
+                new[] { 20, 10, 30, 70, 80, 90, 60, 5, 40 });
+            curve.breaks.Add(35);
+            var source = new CurveSource(curve, 42);
+
+            // A phrase may start between authored points, or exactly on one.
+            for (int start = -15; start <= 70; start++) {
+                int cursor = -1;
+                for (int tick = start; tick <= 75; tick += UCurve.interval) {
+                    Assert.Equal(curve.Sample(tick, 42), source.SampleForward(tick, ref cursor));
+                }
             }
         }
 

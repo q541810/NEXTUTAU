@@ -1,7 +1,7 @@
 ﻿using System;
+using System.IO;
 using System.Linq;
-
-
+using K4os.Hash.xxHash;
 using OpenUtau.Core.Render;
 using OpenUtau.Core.Ustx;
 using OpenUtau.Core.Util;
@@ -109,6 +109,48 @@ namespace OpenUtau.Core {
             var phrase = Assert.Single(phrases);
             Assert.Equal(60 * 100 + 100, phrase.pitches[0], 0);
             Assert.True(Math.Abs(phrase.pitches.Last() - (60 * 100 + 200)) < 1);
+        }
+
+        [Fact]
+        public void AbsentDynamicsUsesTrackDefaultAndPreservesThePhraseCacheKey() {
+            var project = CreateProject(out var track, out var part);
+            project.RegisterExpression(new UExpressionDescriptor("dynamics", Format.Ustx.DYN, -240, 120, 0) {
+                type = UExpressionType.Curve,
+            });
+            ExpressionDefaultResolver.ApplyTrackOverride(project, track, Format.Ustx.DYN, -60);
+            part.notes.Add(MakeNote(0, 480, 60));
+
+            var phrase = Assert.Single(RenderPhrase.FromPart(project, track, part));
+
+            Assert.Equal(phrase.pitches.Length, phrase.dynamics.Length);
+            Assert.All(phrase.dynamics, d => Assert.Equal((float)MusicMath.DecibelToLinear(-6), d));
+            Assert.Empty(phrase.curves);
+
+            // Existing cache files use BinaryWriter's per-sample encoding.
+            using var stream = new MemoryStream();
+            using var writer = new BinaryWriter(stream);
+            writer.Write(phrase.singer?.Id ?? "");
+            writer.Write(phrase.renderer.ToString());
+            writer.Write(phrase.wavtool ?? "");
+            writer.Write(phrase.timeAxis.Timestamp);
+            foreach (var phone in phrase.phones) {
+                writer.Write(phone.hash);
+            }
+            Assert.Equal(XXH64.DigestOf(stream.ToArray()), phrase.preEffectHash);
+            foreach (var samples in new[] {
+                phrase.pitches, phrase.dynamics, phrase.gender, phrase.breathiness, phrase.toneShift,
+                phrase.vocoderPitch, phrase.acousticF0Zero, phrase.tension, phrase.mouthOpening,
+                phrase.voicing, phrase.xsy,
+            }) {
+                if (samples == null) {
+                    writer.Write("null");
+                } else {
+                    foreach (float sample in samples) {
+                        writer.Write(sample);
+                    }
+                }
+            }
+            Assert.Equal(XXH64.DigestOf(stream.ToArray()), phrase.hash);
         }
 
         [Fact]
