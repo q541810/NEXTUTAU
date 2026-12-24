@@ -114,6 +114,22 @@ namespace OpenUtau.Core.Ustx {
             }
         }
 
+        internal Phonemizer.Note[] ToPhonemizerGroup(UTrack track, UPart part) {
+            // The common group has a single note. Fill the request array directly,
+            // without creating an intermediate list for every lyric.
+            int count = 1;
+            for (var next = Next; next != null && next.Extends == this; next = next.Next) {
+                count++;
+            }
+            var group = new Phonemizer.Note[count];
+            var note = this;
+            for (int i = 0; i < count; i++) {
+                group[i] = note.ToPhonemizerNote(track, part);
+                note = note.Next;
+            }
+            return group;
+        }
+
         static List<Phonemizer.PhonemeAttributes> attributesBuffer = new List<Phonemizer.PhonemeAttributes>();
         internal Phonemizer.Note ToPhonemizerNote(UTrack track, UPart part) {
             string lrc = lyric;

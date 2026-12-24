@@ -228,13 +228,7 @@ namespace OpenUtau.Core.Ustx {
                         noteIndex++;
                         continue;
                     }
-                    var group = new List<UNote>() { note };
-                    var next = note.Next;
-                    while (next != null && next.Extends == note) {
-                        group.Add(next);
-                        next = next.Next;
-                    }
-                    groups.Add(group.Select(e => e.ToPhonemizerNote(track, this)).ToArray());
+                    groups.Add(note.ToPhonemizerGroup(track, this));
                     noteIndexes.Add(noteIndex);
 
                     int pIndex = 0;
@@ -282,7 +276,10 @@ namespace OpenUtau.Core.Ustx {
                     var resp = phonemizerResponse;
                     if (resp.timestamp == notesTimestamp) {
                         phonemes.Clear();
-                        foreach (var note in notes) {
+                        // Response indexes refer to the sorted notes, including skipped extensions.
+                        // Index a snapshot once instead of walking the set for every group.
+                        var orderedNotes = notes.ToArray();
+                        foreach (var note in orderedNotes) {
                             note.phonemizerExpressions.Clear();
                         }
 
@@ -291,7 +288,7 @@ namespace OpenUtau.Core.Ustx {
                         var seenIndexes = new HashSet<(UNote, int)>();
                         for (int i = 0; i < resp.phonemes.Length; ++i) {
                             var indexes = new List<int>();
-                            var note = notes.ElementAtOrDefault(resp.noteIndexes[i]);
+                            var note = orderedNotes.ElementAtOrDefault(resp.noteIndexes[i]);
                             for (int j = 0; j < resp.phonemes[i].Length; ++j) {
                                 var phoneme = new UPhoneme() {
                                     rawPosition = resp.phonemes[i][j].position - position,
