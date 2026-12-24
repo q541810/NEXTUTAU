@@ -155,6 +155,47 @@ namespace OpenUtau.UiTest {
         }
 
         [Fact]
+        public void DetachedLayoutWaitsForReattachmentWithoutStarvingTheDispatcher() => HeadlessUi.Run(() => {
+            MainWindowTest.InitCore();
+            DocManager.Inst.ExecuteCmd(new LoadProjectNotification(Core.Format.Ustx.Create()));
+            var model = new PianoRollViewModel { PlaybackViewModel = new PlaybackViewModel() };
+            var pianoRoll = new PianoRoll(model);
+            var window = new Window { Width = 1280, Height = 800, Content = pianoRoll };
+            try {
+                window.Show();
+                HeadlessUi.Flush();
+                int updates = 0;
+                model.PropertyChanged += (_, e) => {
+                    if (e.PropertyName == nameof(model.PianoRollDetached)) {
+                        updates++;
+                    }
+                };
+                pianoRoll.NotifyDetachedLayoutChanged();
+                window.Content = null;
+                // A Loaded callback that keeps reposting itself prevents background jobs from running.
+                bool ran = false;
+                Dispatcher.UIThread.Post(() => ran = true, DispatcherPriority.Background);
+                // Reattach at higher priority on timeout so a regression fails instead of hanging the suite.
+                using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+                using var rescue = timeout.Token.Register(() => Dispatcher.UIThread.Post(() => {
+                    if (!ran) {
+                        window.Content = pianoRoll;
+                    }
+                }, DispatcherPriority.Send));
+                Dispatcher.UIThread.RunJobs();
+                Assert.True(ran);
+                Assert.Null(window.Content);
+                Assert.Equal(0, updates);
+
+                window.Content = pianoRoll;
+                HeadlessUi.Flush();
+                Assert.Equal(1, updates);
+            } finally {
+                window.Close();
+            }
+        });
+
+        [Fact]
         public void ScrollsOverTheTrackAndShowsTheOtherParts() => WithPianoRoll((window, notesVm, canvas, parts) => {
             var (open, other) = (parts[0], parts[1]);
             Assert.Same(open, notesVm.Part);

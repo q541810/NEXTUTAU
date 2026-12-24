@@ -227,7 +227,6 @@ namespace OpenUtau.App.Controls {
                 .ObserveOn(AvaloniaUiScheduler.Instance)
                 .Subscribe(_ => QueueUpdatePortraitPosition());
 
-            ScheduleUpdateDetachedLayout();
             SizeChanged += OnPortraitLayoutChanged;
             WorkspaceDockGrid.SizeChanged += OnPortraitLayoutChanged;
             WorkspaceDockGrid.LayoutUpdated += OnWorkspaceDockLayoutUpdated;
@@ -605,10 +604,6 @@ namespace OpenUtau.App.Controls {
         }
 
         void UpdateDetachedLayoutCore() {
-            if (!WorkspaceScrollbarHelper.IsInVisualTree(this)) {
-                ScheduleUpdateDetachedLayout();
-                return;
-            }
             ViewModel.RaisePropertyChanged(nameof(ViewModel.PianoRollDetached));
             ViewModel.RaisePropertyChanged(nameof(ViewModel.HideMenuItemVisible));
             ViewModel.RaisePropertyChanged(nameof(ViewModel.PianoRollFullscreen));
@@ -632,9 +627,14 @@ namespace OpenUtau.App.Controls {
         }
 
         void ScheduleUpdateDetachedLayout() {
+            // AttachedToVisualTree schedules a fresh update. Reposting while detached can
+            // keep the Loaded queue busy forever when the window has already closed.
+            if (!WorkspaceScrollbarHelper.IsInVisualTree(this)) {
+                return;
+            }
             int generation = ++detachedLayoutGeneration;
             Dispatcher.UIThread.Post(() => {
-                if (generation != detachedLayoutGeneration) {
+                if (generation != detachedLayoutGeneration || !WorkspaceScrollbarHelper.IsInVisualTree(this)) {
                     return;
                 }
                 UpdateDetachedLayoutCore();
